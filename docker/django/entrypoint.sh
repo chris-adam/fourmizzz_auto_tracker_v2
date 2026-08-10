@@ -14,11 +14,15 @@ python manage.py migrate
 python -m celery -A tracker purge -f
 python manage.py shell -c "
 import datetime
-from scraper.models import PrecisionSnapshot, RankingSnapshot
-cutoff = datetime.datetime.now() - datetime.timedelta(days=3)
+from django.utils import timezone
+from scraper.models import PrecisionSnapshot, RankingSnapshot, RankingSweep
+# timezone.now(), not datetime.now(): the columns are tz-aware under USE_TZ, so a naive cutoff is
+# offset by the Brussels offset and warns.
+cutoff = timezone.now() - datetime.timedelta(days=3)
 p = PrecisionSnapshot.objects.filter(time__lt=cutoff).delete()
 r = RankingSnapshot.objects.filter(time__lt=cutoff).delete()
-print('Deleted:', p, r)
+s = RankingSweep.objects.filter(minute__lt=cutoff).delete()
+print('Deleted:', p, r, s)
 "
 
 # Start server

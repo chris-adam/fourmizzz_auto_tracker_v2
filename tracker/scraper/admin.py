@@ -18,8 +18,10 @@ from scraper.models import (
     FourmizzzServer,
     PlayerTarget,
     AllianceTarget,
+    MovementReport,
     PrecisionSnapshot,
     RankingSnapshot,
+    RankingSweep,
 )
 from scraper.forms import FourmizzzServerForm, PlayerTargetForm, AllianceTargetForm
 
@@ -136,9 +138,10 @@ class PrecisionSnapshotAdmin(admin.ModelAdmin):
         "trophies",
         "hunting_field_diff",
         "trophies_diff",
-        "processed",
+        "covers_from",
+        "status",
     )
-    list_filter = ("processed",)
+    list_filter = ("status",)
 
     def alliance(self, obj):
         if obj.player.alliance:
@@ -200,6 +203,97 @@ class RankingSnapshotAdmin(admin.ModelAdmin):
         return False
 
     def has_delete_permission(self, request, obj=None):
+        return False
+
+
+@admin.register(RankingSweep)
+class RankingSweepAdmin(admin.ModelAdmin):
+    list_display = (
+        "pk",
+        "minute",
+        "server",
+        "complete",
+        "pages",
+        "show_hunting_field_floor",
+        "duration",
+    )
+    list_filter = (("server", ChoiceDropdownFilter), "complete")
+
+    def pages(self, obj):
+        return f"{obj.n_pages_ok}/{obj.n_pages_requested}"
+
+    def show_hunting_field_floor(self, obj):
+        if obj.hunting_field_floor is None:
+            return None
+        return EngNumber(obj.hunting_field_floor)
+
+    show_hunting_field_floor.short_description = "Hunting field floor"
+
+    def duration(self, obj):
+        """How long the sweep took. A sweep with no duration never closed."""
+        if obj.finished_at is None:
+            return None
+        return f"{(obj.finished_at - obj.started_at).total_seconds():.1f}s"
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return False
+
+
+@admin.register(MovementReport)
+class MovementReportAdmin(admin.ModelAdmin):
+    list_display = (
+        "pk",
+        "interval_end_minute",
+        "player",
+        "field",
+        "status",
+        "show_target_diff",
+        "show_residual",
+        "counterparts",
+        "delivered_at",
+        "delivery_attempts",
+    )
+    list_filter = (
+        "status",
+        "field",
+        ("player__server", ChoiceDropdownFilter),
+        ("player__name", DropdownFilter),
+    )
+    readonly_fields = ("created_at",)
+    filter_horizontal = (
+        "precision_snapshots",
+        "matched_ranking_snapshots",
+        "corroborating_precision_snapshots",
+    )
+
+    def show_target_diff(self, obj):
+        return "{:+,}".format(obj.target_diff).replace(",", " ")
+
+    show_target_diff.short_description = "Target"
+
+    def show_residual(self, obj):
+        """Non-zero means part of the movement is unexplained: a solo move, or an off-window
+        counterpart. Legitimate, but worth seeing at a glance."""
+        if obj.residual == 0:
+            return "0"
+        return format_html(
+            "<b>{}</b>", "{:+,}".format(obj.residual).replace(",", " ")
+        )
+
+    show_residual.short_description = "Residual"
+
+    def counterparts(self, obj):
+        return ", ".join(
+            row.player_name for row in obj.matched_ranking_snapshots.all()
+        ) or None
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_change_permission(self, request, obj=None):
         return False
 
 

@@ -46,11 +46,23 @@ app.conf.beat_schedule = {
             "priority": 4,  # middle priority
         },
     },
-    "process-snapshots-every-3-minutes": {
-        "task": "scraper.tasks.process_snapshots",
-        "schedule": crontab(minute="*/3"),
+    # Reports are built when a sweep closes, not on a timer: a timer asks "what is unprocessed?" and
+    # produces batches spanning several ranking intervals, which is what caused movements to be
+    # dropped. This entry only retries reports Discord has not accepted yet.
+    "deliver-reports-every-minute": {
+        "task": "scraper.tasks.deliver_reports",
+        "schedule": crontab(minute="*"),
         "options": {
-            "expires": 120,
+            "expires": 55,
+            "priority": 3,
+        },
+    },
+    # Backstop for movements no sweep ever explained, so nothing can sit unreported indefinitely.
+    "audit-pending-snapshots-every-5-minutes": {
+        "task": "scraper.tasks.audit_pending_snapshots",
+        "schedule": crontab(minute="*/5"),
+        "options": {
+            "expires": 240,
             "priority": 2,  # low priority
         },
     },

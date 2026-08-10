@@ -1,2 +1,7 @@
 [flake8]
 max-line-length = 120
+
+# Django writes migrations itself and packs choices lists and field kwargs onto single long lines.
+# Reflowing generated code only invites drift the next time makemigrations runs.
+per-file-ignores =
+    tracker/scraper/migrations/*:E501
