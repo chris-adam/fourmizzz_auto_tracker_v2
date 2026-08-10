@@ -316,6 +316,41 @@ def process_player_precision_snapshots(
             message = snapshot_time.strftime("%d/%m/%Y %H:%M \n") + message
         return message
 
+    def send_movement_notification(
+        field_name: Literal["hunting_field", "trophies"],
+        matched_moves_message: str,
+    ):
+        notification_message = "Mouvements de la cible:\n"
+        for precision_snapshot in unprocessed_player_snapshots:
+            if getattr(precision_snapshot, f"{field_name}_diff") != 0:
+                notification_message += format_move(
+                    precision_snapshot.player.server,
+                    precision_snapshot.player.name,
+                    precision_snapshot,
+                    field_name=field_name,
+                )
+
+        notification_message += "\nMouvements correspondants:\n" + matched_moves_message
+
+        category = player_target.server.name
+        forum = player_target.alliance.name or player_target.name
+        title = (
+            "Mouvement de Tdc"
+            if field_name == "hunting_field"
+            else "Mouvement de Trophées"
+        )
+        color = "80ff00" if field_name == "hunting_field" else "ffd700"
+        silent = field_name == "hunting_field"
+        send_message(
+            category,
+            forum,
+            player_target.name,
+            title,
+            notification_message,
+            color=color,
+            silent=silent,
+        )
+
     def find_matched_snapshots(
         last_player_ranking_snapshot: RankingSnapshot,
         snapshots: QuerySet[RankingSnapshot],
@@ -344,39 +379,12 @@ def process_player_precision_snapshots(
                     break
             r += 1
 
-        notification_message = "Mouvements de la cible:\n"
-        for precision_snapshot in unprocessed_player_snapshots:
-            if getattr(precision_snapshot, f"{field_name}_diff") != 0:
-                notification_message += format_move(
-                    precision_snapshot.player.server,
-                    precision_snapshot.player.name,
-                    precision_snapshot,
-                    field_name=field_name,
-                )
-
-        notification_message += "\nMouvements correspondants:\n"
+        matched_moves_message = ""
         for ranking_snapshot_pk in matched_snapshots_pk:
             ranking_snapshot = RankingSnapshot.objects.get(pk=ranking_snapshot_pk)
-            notification_message += f"{format_move(ranking_snapshot.server, ranking_snapshot.player_name, ranking_snapshot, field_name=field_name, timestamp=False,)}\n"
+            matched_moves_message += f"{format_move(ranking_snapshot.server, ranking_snapshot.player_name, ranking_snapshot, field_name=field_name, timestamp=False,)}\n"
 
-        category = player_target.server.name
-        forum = player_target.alliance.name or player_target.name
-        title = (
-            "Mouvement de Tdc"
-            if field_name == "hunting_field"
-            else "Mouvement de Trophées"
-        )
-        color = "80ff00" if field_name == "hunting_field" else "ffd700"
-        silent = field_name == "hunting_field"
-        send_message(
-            category,
-            forum,
-            player_target.name,
-            title,
-            notification_message,
-            color=color,
-            silent=silent,
-        )
+        send_movement_notification(field_name, matched_moves_message)
 
     unprocessed_player_snapshots = PrecisionSnapshot.objects.filter(
         pk__in=unprocessed_player_snapshot_pk
@@ -386,26 +394,24 @@ def process_player_precision_snapshots(
     last_player_ranking_snapshot = RankingSnapshot.objects.filter(
         server=player_target.server, player_name=player_target.name
     ).last()
-    try:
-        last_player_ranking_snapshot_time = last_player_ranking_snapshot.time.replace(
-            second=0,
-            microsecond=0,
-        )
-    except AttributeError:
-        unprocessed_player_snapshots_str = "\n".join(
-            [
-                f"{s.pk} - {s.time.strftime('%d/%m/%Y %H:%M:%S')}: {s.hunting_field} cm² (diff: {s.hunting_field_diff}) / {s.trophies} trophées (diff: {s.trophies_diff})"
-                for s in unprocessed_player_snapshots
-            ]
-        )
-        send_error(
-            category=player_target.server.name,
-            thread="process_player_precision_snapshots",
-            title=f"Could not find last player ranking snapshot: {player_target.name}.\n"
-            f"Last unprocessed precision snapshots are: \n{unprocessed_player_snapshots_str}",
-        )
+    if last_player_ranking_snapshot is None:
+        # The player's hunting field is below the last player of the last scanned ranking
+        # page, so there is no ranking snapshot to correlate the move with.
+        for field_name in ("hunting_field", "trophies"):
+            if any(
+                getattr(snapshot, f"{field_name}_diff") != 0
+                for snapshot in unprocessed_player_snapshots
+            ):
+                send_movement_notification(
+                    field_name, "*Tdc trop faible pour être traqué*\n"
+                )
         unprocessed_player_snapshots.update(processed=True)
-        raise
+        return
+
+    last_player_ranking_snapshot_time = last_player_ranking_snapshot.time.replace(
+        second=0,
+        microsecond=0,
+    )
 
     if (
         last_player_ranking_snapshot_time + datetime.timedelta(minutes=1)
